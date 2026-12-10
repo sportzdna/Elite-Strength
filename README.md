@@ -1,54 +1,39 @@
-# Elite Strength - web app (PWA)
+# Elite Performance - web app (PWA) + Excel bridge
 
-Your workbook, rebuilt as an installable web app: Home, Workout logging with rest timer, Progress charts,
-Library with form videos, Upgrade ladders, 6-year Plan, Travel (bodyweight) mode, offline use, and optional
-OneDrive sync. No server, no account on any third party, no ads, no cost.
+Offline-first strength tracker (same program and progression as your Excel tracker).
+Works in local-only mode out of the box; add Firebase for sync across phone / iPad / laptop.
 
-All 1,264 sessions and every progression rule from the workbook are built in (+5 lb when all sets hit the top
-of the range, -5 lb below the minimum, deload every 4th week, ladder upgrades, block-to-block load scaling).
+## 1. Try it locally (no setup)
+Serve the folder, e.g. `python3 -m http.server 8000`, then open http://localhost:8000
+Without Firebase, data stays on that device only.
 
-## 1. Publish it (free, ~5 minutes) - pick ONE
+## 2. Create the Firebase project (free Spark plan, ~10 min)
+1. https://console.firebase.google.com -> Add project (Analytics not needed).
+2. Build -> Authentication -> Get started -> enable Email/Password (and Google if you like).
+3. Build -> Firestore Database -> Create database -> production mode -> region near you.
+4. Firestore -> Rules tab -> paste the contents of `firestore.rules` -> Publish.
+   (Each signed-in user can read/write only users/{their uid}/...)
+5. Project settings -> Your apps -> Web (</>) -> register -> copy the firebaseConfig object into
+   `firebase-config.js` (replace `firebase: null`). These values are not secrets; the rules protect your data.
 
-Upload the CONTENTS of this folder (index.html, app.js, ... and the icons folder) - not the folder itself.
+## 3. Host free on GitHub Pages
+1. Create a GitHub repo (public is fine: it holds app code only, never your logs).
+2. Upload every file in this folder (Add file -> Upload files). Do not upload backups or CSVs.
+3. Settings -> Pages -> Deploy from branch main / root. URL: https://USER.github.io/REPO/
+4. Firebase console -> Authentication -> Settings -> Authorized domains -> add USER.github.io
+5. Open the URL on each device, More -> create account / sign in. iPhone/iPad: Share -> Add to Home Screen.
+   Open it once online so it caches for offline use.
 
-**GitHub Pages**
-1. Sign in at github.com (free) -> New repository (e.g. `elite-strength`), Public.
-2. "uploading an existing file" -> drag in all files and the `icons` folder -> Commit.
-3. Settings -> Pages -> Source: "Deploy from a branch" -> main / (root) -> Save.
-4. After ~1 minute your URL is `https://<your-username>.github.io/elite-strength/`
+## 4. Excel <-> web (your Excel stays the master copy)
+In the Excel VBA editor remove the old modStrengthApp module (right-click -> Remove, no export), then
+File -> Import File -> modStrengthApp.bas. It adds two macros (Alt+F8):
+- ImportWebLog: choose the CSV from the web app (More -> Export CSV for Excel). Sets, date, travel flag and notes
+  are written into the Log tab, matched by Session + Code.
+- ExportWebLog: writes the Log tab to CSV; in the web app use More -> Import CSV from Excel.
+This is a manual file step, not live sync. Macros need desktop Excel (not iPhone/iPad Excel).
 
-**Cloudflare Pages** - dash.cloudflare.com -> Workers & Pages -> Create -> Pages -> "Upload assets" -> drag the folder.
-**Netlify** - app.netlify.com/drop -> drag the folder. (Instant URL.)
-
-The files contain only the training programme. Your logs are never in the repo: they live in your browser
-and (optionally) your own OneDrive.
-
-## 2. Install on your phone
-- iPhone / iPad: open the URL in **Safari** -> Share -> **Add to Home Screen**.
-- Android: Chrome menu -> **Install app**.
-- Laptop: Edge / Chrome -> install icon in the address bar.
-It then opens full-screen and works offline. (Install it - iOS can clear data of sites that are not installed.)
-
-## 3. Turn on sync across devices (optional, free, ~3 minutes, once)
-Sync stores one small file, `elite-strength-data.json`, in your OneDrive under `Apps/<app name>/`.
-The app asks only for the `Files.ReadWrite.AppFolder` permission, so it can see that one folder and nothing else.
-
-1. Go to https://entra.microsoft.com (or portal.azure.com) and sign in with the Microsoft account whose OneDrive you want to use.
-2. **App registrations -> New registration**. Name: `Elite Strength`.
-   Supported account types: **"Accounts in any organizational directory and personal Microsoft accounts"**.
-3. Redirect URI: platform **Single-page application (SPA)**, value = your app URL exactly as shown in
-   *More -> Settings & Sync* (it ends with `/`). Click Register.
-4. Copy the **Application (client) ID** from the Overview page.
-5. In the app: *More -> Settings & Sync* -> paste the client ID -> **Save** -> **Sign in with Microsoft**.
-   (Or put it in `config.js` before publishing so every device is pre-filled.)
-6. Repeat step 5's sign-in on your other devices. They merge automatically: whichever record was saved last wins,
-   per workout, so nothing is lost if you log on two devices.
-
-Notes: Microsoft sign-in sessions for web apps expire after about 24 hours of inactivity; the app then shows
-"Sign in to sync" and you tap once. Your log stays on the device either way.
-
-## 4. Backup
-*More -> Settings & Sync -> Export backup* saves a JSON file; *Import backup* merges it back in.
-
-## Updating the app
-Replace the files on your host. If the old version keeps showing, change `VERSION` in `sw.js` (e.g. `es-v2`).
+## 5. Good to know
+- Safari can clear site data when storage is very low: signed in, the cloud copy re-downloads; otherwise use
+  More -> Download backup regularly.
+- Data is encrypted in transit and at rest by Google, not end-to-end encrypted.
+- After updating files, bump V in sw.js (e.g. esa-v2) so devices refresh their cache.

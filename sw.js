@@ -1,21 +1,15 @@
-/* Elite Strength service worker - offline app shell. Bump VERSION when you update the files. */
-var VERSION = "es-v1";
-var SHELL = ["./", "index.html", "styles.css", "config.js", "data.js", "engine.js", "sync.js", "app.js", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png"];
-self.addEventListener("install", function (e) {
-  e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
-});
-self.addEventListener("activate", function (e) {
-  e.waitUntil(caches.keys().then(function (ks) { return Promise.all(ks.filter(function (k) { return k !== VERSION; }).map(function (k) { return caches.delete(k); })); }).then(function () { return self.clients.claim(); }));
-});
-self.addEventListener("fetch", function (e) {
-  var req = e.request, url = new URL(req.url);
-  if (req.method !== "GET" || url.origin !== location.origin) return;   /* never cache Microsoft / YouTube traffic */
-  if (url.search.indexOf("code=") >= 0) return;                          /* sign-in redirect */
-  e.respondWith(caches.match(req, { ignoreSearch: true }).then(function (hit) {
-    var net = fetch(req).then(function (res) {
-      if (res && res.ok) { var copy = res.clone(); caches.open(VERSION).then(function (c) { c.put(req, copy); }); }
-      return res;
-    }).catch(function () { return hit; });
-    return hit || net;
+const V = 'esa-v2';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'store.js', 'engine.js', 'program.js', 'bridge.js', 'bodymap.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
+self.addEventListener('install', (e) => { e.waitUntil(caches.open(V).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== V).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
+self.addEventListener('fetch', (e) => {
+  const r = e.request; if (r.method !== 'GET') return;
+  const u = new URL(r.url);
+  const sdk = u.hostname === 'www.gstatic.com' && u.pathname.startsWith('/firebasejs/');
+  if (u.origin !== location.origin && !sdk) return;          // never cache Firestore/Auth API traffic
+  e.respondWith(caches.open(V).then(async (c) => {
+    const hit = await c.match(r, { ignoreSearch: true });
+    const net = fetch(r).then((res) => { if (res && (res.ok || res.type === 'opaque')) c.put(r, res.clone()); return res; }).catch(() => hit);
+    return hit || net;                                        // cache-first, refresh in background
   }));
 });

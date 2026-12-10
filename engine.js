@@ -1,289 +1,154 @@
-/* Elite Strength - programme engine (pure logic, no DOM). Mirrors the rules of the original workbook. */
-(function (g) {
-  var D = g.ES_DATA || (typeof require !== "undefined" ? require("./data.js") : null);
-  var E = {};
+// Progression engine: a faithful port of the Excel tracker's Log-sheet logic.
+import P from './program.js';
 
-  /* ---------- library ---------- */
-  var LIB = {};
-  D.libRows.forEach(function (r) {
-    var o = {};
-    D.libKeys.forEach(function (k, i) { o[k] = r[i]; });
-    o.ladder = o.cls === "LADDER";
-    LIB[o.code] = o;
-  });
-  E.LIB = LIB;
-  var LADDERS = {};
-  D.ladders.forEach(function (l) { LADDERS[l[0]] = { slot: l[0], name: l[1], start: l[2], max: l[3], focus: l[4], rungs: [] }; });
-  D.rungs.forEach(function (r) {
-    LADDERS[r[0]].rungs[r[1]] = { slot: r[0], rung: r[1], name: r[2], sets: r[3], target: r[4], min: r[5], max: r[6], unit: r[7], vid: r[8], grad: r[9] };
-  });
-  E.LADDERS = LADDERS;
+export const NSESS = P.weeks * 4;
+export const MAX_REPS_SLOTS = 5;
 
-  var ORDER = ["A", "B", "D", "C"];
-  /* push press / push jerk and power clean / clean & jerk share one progression chain per slot */
-  var SLOT = { B1J: "B1P", C1C: "C1P" };
-  var RATIO = { B1J: 0.95, C1C: 0.95 };
-  var TOTAL_WEEKS = D.totalWeeks, TOTAL_SESSIONS = TOTAL_WEEKS * 4;
-  E.TOTAL_WEEKS = TOTAL_WEEKS; E.TOTAL_SESSIONS = TOTAL_SESSIONS;
+const variant = (slot, t) =>
+  slot === 'B1' ? (['T3', 'T4', 'T5'].includes(t) ? 'B1J' : 'B1P')
+  : slot === 'C1' ? (['T3', 'T5'].includes(t) ? 'C1C' : 'C1P')
+  : slot;
 
-  /* ---------- calendar ---------- */
-  function parseDate(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
-  E.parseDate = parseDate;
-  E.weekOf = function (s) { return Math.ceil(s / 4); };
-  E.letterOf = function (s) { return ORDER[(s - 1) % 4]; };
-  E.blockNo = function (week) { return Math.ceil(week / 4); };
-  E.blockType = function (week) { return D.blockTypes[Math.ceil(week / 4) - 1]; };
-  E.isFinal = function (week) { return week > TOTAL_WEEKS - 4; };
-  E.isDeload = function (week) { return week % 4 === 0 && !E.isFinal(week); };
-  E.weekStart = function (week, startStr) {
-    var d = parseDate(startStr || D.start); d.setDate(d.getDate() + 7 * (week - 1)); return d;
-  };
-  E.blockName = function (blockNo) {
-    if (blockNo >= 79) return "FINAL \u00b7 Benchmark & Graduation";
-    var year = Math.ceil(blockNo / 13), t = D.blockTypes[blockNo - 1];
-    var same = [], i;
-    for (i = (year - 1) * 13 + 1; i <= year * 13; i++) if (D.blockTypes[i - 1] === t) same.push(i);
-    var nm = "Y" + year + " \u00b7 " + D.types[t][0];
-    if (same.length > 1) {
-      var n = same.indexOf(blockNo) + 1;
-      nm += " " + ["", "I", "II", "III", "IV", "V"][n];
-    }
-    return nm;
-  };
+export function blockOf(w) { return w <= P.lastBuild ? P.blocks[Math.floor((w - 1) / 4)] : P.blocks[78]; }
+export function groupsFor(sd, w) {
+  const g = P.groups[sd].slice();
+  if (P.rotg[sd]) g.push(P.rotg[sd][w % 2 === 1 ? 0 : 1]);
+  return g;
+}
+export function sessionInfo(k) {
+  const w = Math.floor((k - 1) / 4) + 1;
+  const sd = P.let[(k - 1) % 4];
+  const b = blockOf(w);
+  return { k, w, sd, block: b, type: b.type, deload: w <= P.lastBuild && w % 4 === 0, title: P.names[sd], est: P.est[k - 1],
+           groups: groupsFor(sd, w) };
+}
+export function tagsFor(sd, w) {
+  const m = {};
+  groupsFor(sd, w).forEach(([cs], gi) => cs.forEach((c, ci) => { m[c] = cs.length === 1 ? `${gi + 1}` : `${gi + 1}${'abc'[ci]}`; }));
+  return m;
+}
+const nums = (arr) => (arr || []).filter((x) => x !== null && x !== undefined && x !== '' && Number.isFinite(Number(x))).map(Number);
+const allTop = (p) => { const r = nums(p.reps); return r.length === p.sets && Math.min(...r) >= p.max; };
+const belowMin = (p) => { const r = nums(p.reps); return r.length > 0 && Math.min(...r) < p.min; };
+const rangeTxt = (a, b) => (a === b ? `${a}` : `${a}-${b}`);
 
-  /* ---------- session composition ---------- */
-  E.sessionInfo = function (s) {
-    var week = Math.ceil(s / 4), L = ORDER[(s - 1) % 4];
-    var idx = +D.weekVar[week - 1][(s - 1) % 4];
-    var codes = D.variants[L][idx];
-    var gkey = L === "C" ? (codes.length === 7 ? "C7" : "C6") : L;
-    var groups = D.groups[gkey];
-    return { session: s, week: week, letter: L, codes: codes, groups: groups, deload: E.isDeload(week), final: E.isFinal(week), block: E.blockNo(week), type: E.blockType(week), title: D.titles[L] };
-  };
+export function isLogged(log) {
+  if (!log || !log.entries) return false;
+  return Object.values(log.entries).some((e) => nums(e.reps).reduce((a, b) => a + b, 0) > 0);
+}
 
-  /* ---------- state ---------- */
-  E.newState = function () {
-    return { v: 1, ts: 0, logs: {}, settings: { ts: 0, startDate: D.start, lib: {}, ladderStart: {} } };
-  };
-  function libParam(st, code, key) {
-    var o = st.settings.lib && st.settings.lib[code];
-    if (o && o[key] !== undefined && o[key] !== null && o[key] !== "") return +o[key];
-    return LIB[code][key];
-  }
-  E.libParam = libParam;
-  function ladderStart(st, slot) {
-    var v = st.settings.ladderStart && st.settings.ladderStart[slot];
-    return v ? +v : LADDERS[slot].start;
-  }
-  E.ladderStart = ladderStart;
-  function isDone(st, s) { var l = st.logs[s]; return !!(l && l.done && !l.deleted); }
-  E.isDone = isDone;
-  E.nextSession = function (st) {
-    for (var s = 1; s <= TOTAL_SESSIONS; s++) if (!isDone(st, s)) return s;
-    return TOTAL_SESSIONS + 1;
-  };
-  E.doneCount = function (st) { var n = 0; for (var s = 1; s <= TOTAL_SESSIONS; s++) if (isDone(st, s)) n++; return n; };
-
-  function nums(a) { var o = []; (a || []).forEach(function (v) { if (typeof v === "number" && !isNaN(v)) o.push(v); }); return o; }
-  function roundStep(x, step) { return step > 0 ? Math.round(x / step) * step : x; }
-
-  /* ---------- plan builder ---------- */
-  /* Builds every session row (planned loads/rungs) from the logs. travelSession = session number to be shown in travel mode. */
-  E.buildPlan = function (st, travelSession) {
-    var last = {};       /* code -> state of the last non-deload occurrence */
-    var plan = new Array(TOTAL_SESSIONS + 1);
-    for (var s = 1; s <= TOTAL_SESSIONS; s++) {
-      var info = E.sessionInfo(s);
-      var log = isDone(st, s) || (st.logs[s] && !st.logs[s].deleted) ? st.logs[s] : null;
-      var counted = isDone(st, s);
-      var travel = log ? !!log.travel : (s === travelSession);
-      var rows = [];
-      info.codes.forEach(function (code, i) {
-        var d = LIB[code];
-        var row = { session: s, code: code, pos: i, group: info.groups[i], name: d.name, cls: d.cls, ladder: d.ladder, travel: travel, deload: info.deload, rest: d.rest, upTo: d.upTo, focus: d.focus, cues: d.cues, equip: d.equip };
-        var slot = SLOT[code] || code;
-        var prev = last[slot];
-        var lg = log && log.ex && log.ex[code] ? log.ex[code] : null;
-        if (d.ladder) {
-          var lad = LADDERS[code];
-          var rung;
-          if (!prev) rung = ladderStart(st, code);
-          else if (info.deload) rung = prev.rung;
-          else rung = prog_rung(prev, lad);
-          if (lg && lg.rung && counted && lad.rungs[lg.rung]) rung = lg.rung;
-          var rd = lad.rungs[rung];
-          row.rung = rung; row.topRung = lad.max; row.unit = rd.unit;
-          row.name = rd.name; row.vid = rd.vid; row.grad = rd.grad;
-          var sets = rd.sets;
-          if (info.deload) sets = Math.max(2, sets - 1);
-          row.sets = sets; row.target = rd.target; row.min = rd.min; row.max = rd.max;
-          if (travel) { row.sets = d.bwSets; row.target = d.bwReps; row.min = d.bwMin; row.max = d.bwMax; row.name = d.bwName; row.vid = d.bwVid; row.unit = /seconds|second/i.test(d.bwName) ? "sec" : rd.unit; }
-          row.load = null;
-        } else {
-          var cfg = D.cfg[d.cls][info.type];
-          var step = libParam(st, code, "step"), cap = libParam(st, code, "cap");
-          var load;
-          if (!prev) load = libParam(st, code, "start");
-          else if (info.deload) load = Math.max(0, roundStep(prev.load * D.deloadFactor, step));
-          else {
-            load = prog_load(prev, step, cap);
-            var f0 = D.cfg[prev.cls][prev.type][3] * prev.q, f1 = cfg[3] * (RATIO[code] || 1);
-            if (f0 !== f1) load = Math.max(0, Math.min(cap, roundStep(load * f1 / f0, step)));
+/**
+ * Compute every exercise row for sessions 1..upTo.
+ * logs: {k: {travel:'Y'|'N', date, entries:{slot:{code, reps:[..]}}}}
+ * settings: {startLoads:{code:lb}, ladderStart:{slot:rung}}
+ * viewK / viewTravel: the unlogged session on screen and the current Home/Travel mode.
+ */
+export function compute(logs, settings, upTo, viewK = 0, viewTravel = false) {
+  const last = {};
+  const sessions = [];
+  const st = settings || {};
+  for (let k = 1; k <= upTo; k++) {
+    const si = sessionInfo(k);
+    const log = logs[k];
+    const travel = log ? log.travel === 'Y' : (k === viewK && viewTravel);
+    const tags = tagsFor(si.sd, si.w);
+    const rows = [];
+    for (const [cs] of si.groups) for (const slot of cs) {
+      const t = si.type;
+      const reps = log && log.entries && log.entries[slot] ? log.entries[slot].reps : [];
+      let row;
+      if (P.ladders[slot]) {
+        const L = P.ladders[slot]; const maxRung = L.items.length;
+        const start = (st.ladderStart && st.ladderStart[slot]) || L.start;
+        const p = last[slot];
+        let rung;
+        if (!p) rung = start;
+        else if (si.deload) rung = p.rung;
+        else if (p.travel) rung = p.rung;
+        else rung = allTop(p) ? Math.min(maxRung, p.rung + 1) : p.rung;
+        const it = L.items[rung - 1];
+        const sets = travel ? L.bws : si.deload ? Math.max(2, it.sets - 1) : it.sets;
+        row = { k, w: si.w, sd: si.sd, slot, code: slot, kind: 'ladder', tag: tags[slot], deload: si.deload, travel,
+          name: travel ? L.bw : it.name, video: travel ? L.bwVideo : it.video, sets, target: travel ? L.bwTarget : it.target,
+          rung, rungMax: maxRung, load: null, min: it.min, max: it.max, unit: it.unit, rest: L.rest, reps, harder: L.bwHarder,
+          cues: L.cues, title: L.title, nextName: rung < maxRung ? L.items[rung].name : null };
+        let nx;
+        const r = nums(reps);
+        if (travel) nx = 'Travel - bodyweight alternative';
+        else if (si.deload) nx = 'Deload - no progression';
+        else if (r.length === 0) nx = 'Planned';
+        else if (r.length === sets && Math.min(...r) >= row.max) nx = rung >= maxRung ? 'Top rung reached' : `⬆ UPGRADE next time → ${row.nextName}`;
+        else nx = '= Hold rung - build reps/time';
+        row.next = nx;
+        if (!si.deload) last[slot] = { code: slot, type: t, rung, reps, sets, max: row.max, min: row.min, travel, load: 0 };
+      } else {
+        const code = variant(slot, t); const e = P.ex[code];
+        const [s, mn, mx] = P.scheme[e.cls][t];
+        const sets = travel ? e.bws : si.deload ? Math.max(2, s - 1) : s;
+        // inc/cap come from the active stage (below)
+        const start = (st.startLoads && st.startLoads[code] !== undefined && st.startLoads[code] !== '') ? Number(st.startLoads[code]) : e.start;
+        const p = last[slot];
+        const stOf = (cd, n) => { const x = P.ex[cd]; if (n === 1) return { name: x.name, video: x.video, inc: x.inc, cap: x.cap, trig: x.trig, carry: 1 }; return x.stages[n - 2]; };
+        let load, stage;
+        if (!p) { load = start; stage = 1; }
+        else if (si.deload) { stage = p.stage; load = Math.max(0, Math.round(p.load * P.deloadFactor / stOf(code, stage).inc) * stOf(code, stage).inc); }
+        else {
+          const ps = stOf(p.code, p.stage), pmax = 1 + (P.ex[p.code].stages || []).length;
+          let base;
+          if (p.travel) { stage = p.stage; base = p.load; }
+          else if (allTop(p) && p.load + ps.inc > ps.cap && p.stage < pmax) {
+            stage = p.stage + 1; const ns = stOf(code, stage);
+            base = Math.max(ns.inc, Math.min(ns.cap, Math.round(p.load * ns.carry / ns.inc) * ns.inc));
+          } else {
+            stage = p.stage; const cs = stOf(code, stage);
+            if (allTop(p)) base = Math.min(cs.cap, p.load + cs.inc);
+            else if (belowMin(p)) base = Math.max(0, p.load - cs.inc);
+            else base = p.load;
           }
-          var sets2 = cfg[0];
-          if (info.deload) sets2 = Math.max(2, sets2 - 1);
-          row.sets = sets2; row.target = cfg[1] === cfg[2] ? "" + cfg[1] : cfg[1] + "-" + cfg[2]; row.min = cfg[1]; row.max = cfg[2];
-          row.step = step; row.cap = cap; row.trig = libParam(st, code, "trig");
-          row.vid = d.vid; row.unit = (d.cls === "CARRY") ? "sec" : "reps";
-          if (travel) { row.sets = d.bwSets; row.target = d.bwReps; row.min = d.bwMin; row.max = d.bwMax; row.name = d.bwName; row.vid = d.bwVid; row.unit = /second/i.test(d.bwName) ? "sec" : "reps"; }
-          row.load = load;
-          row.autoLoad = load;
+          if (p.code !== code || p.type !== t) {
+            const pe = P.ex[p.code]; const cs = stOf(code, stage);
+            base = Math.max(0, Math.min(cs.cap, Math.round(base * P.factor[e.cls][t] / P.factor[pe.cls][p.type] * e.ratio / pe.ratio / cs.inc) * cs.inc));
+          }
+          load = base;
         }
-        /* logged data */
-        row.setsDone = lg ? (lg.sets || []).slice(0, row.sets) : [];
-        while (row.setsDone.length < row.sets) row.setsDone.push(null);
-        if (lg && !row.ladder && typeof lg.load === "number" && !travel) row.load = lg.load;
-        row.logged = nums(row.setsDone);
-        row.totalReps = row.logged.reduce(function (a, b) { return a + b; }, 0);
-        row.volume = (row.ladder || row.travel || row.load === null) ? 0 : row.load * row.totalReps;
-        row.last = prev ? { load: prev.load, sets: nums(prev.setsDone), rung: prev.rung, session: prev.session } : null;
-        row.next = nextAction(row);
-        rows.push(row);
-        if (!info.deload) {
-          last[slot] = {
-            session: s, load: row.load, rung: row.rung, type: info.type, cls: d.cls, q: RATIO[code] || 1, travel: travel,
-            nSets: row.sets, min: row.min, max: row.max, step: row.step, cap: row.cap,
-            setsDone: counted ? row.setsDone : [], counted: counted
-          };
+        const cur = stOf(code, stage), mxs = 1 + (e.stages || []).length;
+        const inc = cur.inc, cap = cur.cap;
+        const nextStageName = stage < mxs ? e.stages[stage - 1].name : '';
+        row = { k, w: si.w, sd: si.sd, slot, code, kind: 'load', tag: tags[slot], deload: si.deload, travel,
+          name: travel ? e.bw : cur.name, video: travel ? e.bwVideo : cur.video, sets, target: travel ? e.bwTarget : rangeTxt(mn, mx),
+          rung: null, stage, stageMax: mxs, load, min: mn, max: mx, unit: e.cls === 'CARRY' ? 'sec' : 'reps', rest: e.rest, reps, harder: e.bwHarder,
+          cues: e.cues, title: cur.name, inc, cap, upg: e.upg, trig: cur.trig, cls: e.cls, nextStageName };
+        const r = nums(reps);
+        let nx;
+        if (travel) nx = 'Travel - bodyweight alternative';
+        else if (si.deload) nx = 'Deload - no progression';
+        else if (r.length === 0) nx = 'Planned';
+        else if (r.length === sets && Math.min(...r) >= mx) {
+          if (load + inc > cap) nx = mxs > 1 ? (stage < mxs ? `⬆ UPGRADE next time → ${nextStageName}` : 'Top stage reached - load capped') : `⬆ UPGRADE → ${e.upg}`;
+          else if (load >= cur.trig) nx = `▲ +${inc} lb next` + (mxs > 1 ? (stage < mxs ? ` · ⬆ next stage: ${nextStageName}` : '') : ` · ⬆ consider: ${e.upg}`);
+          else nx = `▲ +${inc} lb next`;
         }
-      });
-      plan[s] = { info: info, rows: rows, log: log, done: counted, travel: travel };
-    }
-    return plan;
-  };
-
-  function prog_load(prev, step, cap) {
-    if (prev.travel) return prev.load;
-    var v = nums(prev.setsDone), mn = v.length ? Math.min.apply(null, v) : 0;
-    if (v.length === prev.nSets && mn >= prev.max) return Math.min(cap, prev.load + step);
-    if (v.length > 0 && mn < prev.min) return Math.max(0, prev.load - step);
-    return prev.load;
-  }
-  function prog_rung(prev, lad) {
-    if (prev.travel) return prev.rung;
-    var v = nums(prev.setsDone), mn = v.length ? Math.min.apply(null, v) : 0;
-    if (v.length === prev.nSets && mn >= prev.max) return Math.min(lad.max, prev.rung + 1);
-    return prev.rung;
-  }
-
-  function nextAction(row) {
-    if (row.travel) return "Travel - bodyweight alternative";
-    var v = row.logged;
-    if (!v.length) return "Planned";
-    var mn = Math.min.apply(null, v), all = v.length === row.sets;
-    if (row.ladder) {
-      if (all && mn >= row.max) {
-        if (row.rung >= row.topRung) return "Top rung reached";
-        var nx = LADDERS[row.code].rungs[row.rung + 1];
-        return "\u2b06 UPGRADE next time \u2192 " + nx.name;
+        else if (Math.min(...r) < mn) nx = `▼ -${inc} lb next (below min reps)`;
+        else nx = '= Hold load - add reps';
+        row.next = nx;
+        row.volume = travel ? 0 : (e.cls === 'CARRY' ? load * r.length : load * r.reduce((a, b) => a + b, 0));
+        if (!si.deload) last[slot] = { code, type: t, load, reps, sets, max: mx, min: mn, travel, stage };
       }
-      return "= Hold rung - build reps/time";
+      rows.push(row);
     }
-    if (all && mn >= row.max) {
-      if (row.load + row.step > row.cap) return "\u2b06 UPGRADE \u2192 " + row.upTo;
-      if (row.load >= row.trig) return "\u25b2 +" + row.step + " lb next \u00b7 \u2b06 consider: " + row.upTo;
-      return "\u25b2 +" + row.step + " lb next";
-    }
-    if (mn < row.min) return "\u25bc -" + row.step + " lb next (below min reps)";
-    return "= Hold load - add reps";
+    sessions.push({ ...si, travel, rows, logged: isLogged(log), date: log ? log.date : null });
   }
-  E.nextAction = nextAction;
+  return sessions;
+}
 
-  /* ---------- aggregates ---------- */
-  E.stats = function (st, plan) {
-    var done = 0, vol = 0, upgrades = 0, weekVol = {}, weekDone = {};
-    var perCode = {};
-    for (var s = 1; s <= TOTAL_SESSIONS; s++) {
-      var p = plan[s];
-      if (!p.done) continue;
-      done++;
-      var wk = p.info.week, sv = 0;
-      p.rows.forEach(function (r) {
-        sv += r.volume;
-        var c = perCode[r.code] || (perCode[r.code] = { code: r.code, sessions: 0, reps: 0, tonnage: 0, peak: 0, hist: [] });
-        if (r.logged.length) {
-          c.sessions++; c.reps += r.totalReps; c.tonnage += r.volume;
-          if (r.load !== null && !r.travel && r.load > c.peak) c.peak = r.load;
-          c.hist.push({ session: s, week: wk, load: r.load, rung: r.rung, reps: r.totalReps, best: Math.max.apply(null, r.logged), travel: r.travel });
-        }
-      });
-      vol += sv; weekVol[wk] = (weekVol[wk] || 0) + sv; weekDone[wk] = (weekDone[wk] || 0) + 1;
-    }
-    var next = E.nextSession(st);
-    /* upgrades earned = rung advances across all ladders */
-    Object.keys(LADDERS).forEach(function (slot) {
-      var cur = currentRung(st, plan, slot); upgrades += Math.max(0, cur - ladderStart(st, slot));
-    });
-    return { done: done, volume: vol, upgrades: upgrades, weekVol: weekVol, weekDone: weekDone, perCode: perCode, next: next };
-  };
-  function currentRung(st, plan, slot) {
-    var next = E.nextSession(st);
-    for (var s = Math.min(next, TOTAL_SESSIONS); s <= TOTAL_SESSIONS; s++) {
-      var rows = plan[s].rows;
-      for (var i = 0; i < rows.length; i++) if (rows[i].code === slot) return rows[i].rung;
-    }
-    return ladderStart(st, slot);
-  }
-  E.currentRung = currentRung;
-  /* next planned load for a code (from the next not-yet-done session containing it) */
-  E.currentLoad = function (st, plan, code) {
-    var next = E.nextSession(st);
-    for (var s = Math.min(next, TOTAL_SESSIONS); s <= TOTAL_SESSIONS; s++) {
-      var rows = plan[s].rows;
-      for (var i = 0; i < rows.length; i++) if (rows[i].code === code && !plan[s].deload) return rows[i].load;
-    }
-    return null;
-  };
-
-  /* ---------- merge two states (for cloud sync) ---------- */
-  E.merge = function (a, b) {
-    var out = E.newState();
-    out.ts = Math.max(a.ts || 0, b.ts || 0);
-    var keys = {};
-    Object.keys(a.logs || {}).forEach(function (k) { keys[k] = 1; });
-    Object.keys(b.logs || {}).forEach(function (k) { keys[k] = 1; });
-    Object.keys(keys).forEach(function (k) {
-      var x = (a.logs || {})[k], y = (b.logs || {})[k];
-      out.logs[k] = !x ? y : !y ? x : ((y.ts || 0) > (x.ts || 0) ? y : x);
-    });
-    var sa = a.settings || {}, sb = b.settings || {};
-    out.settings = (sb.ts || 0) > (sa.ts || 0) ? sb : sa;
-    if (!out.settings.lib) out.settings.lib = {};
-    if (!out.settings.ladderStart) out.settings.ladderStart = {};
-    return out;
-  };
-
-  /* ---------- helpers ---------- */
-  E.restSeconds = function (code) {
-    var t = LIB[code].rest || "";
-    var m = /rest\s+(\d+)\s*s/i.exec(t);
-    return m ? +m[1] : 0;
-  };
-  E.estMinutes = function (rows) {
-    var n = 0; rows.forEach(function (r) { n += r.sets; });
-    return Math.round(n * 1.5);
-  };
-  E.fmtLoad = function (r) {
-    if (r.travel) return "BW";
-    if (r.ladder) return "Rung " + r.rung;
-    return r.load + " lb";
-  };
-  E.ytUrl = function (v) {
-    if (!v) return "";
-    return /^https?:/.test(v) ? v : "https://www.youtube.com/watch?v=" + v;
-  };
-  E.searchUrl = function (name) { return "https://www.youtube.com/results?search_query=" + encodeURIComponent(name + " proper form"); };
-
-  g.ES_ENGINE = E;
-  if (typeof module !== "undefined" && module.exports) module.exports = E;
-})(typeof window !== "undefined" ? window : globalThis);
+export function nextSession(logs) {
+  for (let k = 1; k <= NSESS; k++) if (!isLogged(logs[k])) return k;
+  return NSESS;
+}
+export function weekDates(w, startDate = P.startDate) {
+  const s = new Date(startDate + 'T00:00:00'); s.setDate(s.getDate() + (w - 1) * 7);
+  const e = new Date(s); e.setDate(e.getDate() + 6);
+  const end = new Date(P.endDate + 'T00:00:00');
+  return [s, e > end ? end : e];
+}
+export { P as PROGRAM, variant };
