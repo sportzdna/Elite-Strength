@@ -9,6 +9,8 @@ let fb = null, unsubs = [];
 
 export const getMode = () => { try { return localStorage.getItem(MODEKEY) === 'TRAVEL' ? 'TRAVEL' : 'HOME'; } catch { return 'HOME'; } };
 export const setMode = (m) => { try { localStorage.setItem(MODEKEY, m); } catch {} emit(); };
+export const getType = () => { try { return localStorage.getItem('esa_type_v1') === 'A' ? 'A' : 'S'; } catch { return 'S'; } };
+export const setType = (t) => { try { localStorage.setItem('esa_type_v1', t); } catch {} emit(); };
 const emit = () => listeners.forEach((f) => { try { f(); } catch (e) { console.error(e); } });
 export const onChange = (f) => { listeners.add(f); return () => listeners.delete(f); };
 

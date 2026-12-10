@@ -1,5 +1,5 @@
 import * as S from './store.js';
-import { compute, sessionInfo, nextSession, weekDates, NSESS, blockOf, isLogged, PROGRAM as P } from './engine.js';
+import { compute, sessionInfo, nextSession, programEnd, weekDates, NSESS, blockOf, isLogged, PROGRAM as P } from './engine.js';
 import { bodyMap, FOCUS_TEXT } from './bodymap.js';
 import { toCSV, fromCSV } from './bridge.js';
 
@@ -18,7 +18,7 @@ function sessions(upTo, viewK, travel) {
   if (cache && cache.key === key) return cache.v;
   const v = compute(S.state.logs, S.state.settings, upTo, viewK, travel); cache = { key, v }; return v;
 }
-const curK = () => Math.min(NSESS, Math.max(1, ui.viewK || nextSession(S.state.logs)));
+const curK = () => Math.min(NSESS, Math.max(1, ui.viewK || nextSession(S.state.logs, S.getType())));
 const isTravel = () => S.getMode() === 'TRAVEL';
 const ICON = {
   today: '<svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>',
@@ -46,9 +46,9 @@ const nav = () => `<nav class="nav">${TABS.map(([k, l]) => `<button data-act="ta
 
 /* ---------- Today ---------- */
 function todayView() {
-  const k = curK(), tr = isTravel();
+  const k = curK(), tr = isTravel(), ath = S.getType() === 'A';
   const all = sessions(k, k, tr); const cur = all[k - 1]; const sd = cur.sd;
-  const [ws] = weekDates(cur.w, startDate()); const next = nextSession(S.state.logs);
+  const [ws] = weekDates(cur.w, startDate()); const next = nextSession(S.state.logs, S.getType());
   return `${header()}
   <div class="tiles ${sd}"><div class="tile"><small>PROGRAM WEEK</small><b>${cur.w}<span> / ${P.weeks}</span></b></div>
   <div class="tile sd"><small>SESSION DAY</small><b>${sd}<span> · ${k}/${NSESS}</span></b></div></div>
@@ -59,6 +59,10 @@ function todayView() {
    <div class="chips"><span class="chip">⏱ ~${cur.est} min</span><span class="chip">${esc(P.typeNames[cur.type])}</span>${cur.deload ? '<span class="chip dl">DELOAD WEEK</span>' : ''}${cur.logged ? '<span class="chip" style="color:var(--good)">✔ Logged</span>' : ''}</div></div></div>
   <div class="modebar"><div class="lbl"><small>TRAINING MODE</small><b>${tr ? 'Travel · bodyweight' : 'Home gym · weights'}</b></div>
    <div class="sw ${tr ? 't' : ''}" data-act="mode" role="switch" aria-checked="${tr}" tabindex="0"><i></i><span>HOME</span><span>TRAVEL</span></div></div>
+  <div class="modebar"><div class="lbl"><small>WORKOUT TYPE</small><b>${ath ? 'Athletic · cardio / isometric / plyo' : 'Strength · weights / bodyweight'}</b></div>
+   <div class="sw ${ath ? 't' : ''}" style="--w:1" data-act="wtype" role="switch" aria-checked="${ath}" tabindex="0"><i style="${ath ? 'background:#FB923C' : ''}"></i><span>STRENGTH</span><span>ATHLETIC</span></div></div>
+  <div class="modebar"><div class="lbl"><small>PROGRAMME START DATE</small><b>ends ${esc(fmtD(programEnd(startDate())))} · 6 years</b></div>
+   <input type="date" id="sdate2" value="${esc(startDate())}" style="background:#0d1627;border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:9px 10px;font-size:14px;font-weight:700"></div>
   <div class="sec"><h3>TODAY'S WORKOUT</h3><small>${cur.rows.length} exercises</small></div>
   <div class="list ${sd}">${cur.rows.map((r) => `<div class="row"><div class="tag">${esc(r.tag)}</div><div class="nm"><b>${esc(r.name)}</b><small>${setsTxt(r)}${r.deload ? ' · deload' : ''}</small></div><div class="ld">${esc(loadTxt(r))}<small>${r.travel ? 'bodyweight' : r.kind === 'ladder' ? 'ladder' : 'start load'}</small></div></div>`).join('')}</div>
   <p class="note">Warm-up: 24 Suryanamaskar (not tracked). ${k !== next ? `<a href="#" data-act="goNext" style="color:var(--teal)">Jump to next session →</a>` : ''}</p>
@@ -129,10 +133,10 @@ function persistDraft() { try { localStorage.setItem(DKEY, JSON.stringify(ui.wor
 
 /* ---------- Plan ---------- */
 function planView() {
-  const next = nextSession(S.state.logs); const nw = Math.floor((next - 1) / 4) + 1;
+  const next = nextSession(S.state.logs, S.getType()); const nw = Math.floor((next - 1) / 4) + 1;
   if (ui.planW === null) ui.planW = Math.max(1, nw - 1);
   const w0 = Math.min(Math.max(1, ui.planW), P.weeks - 7); const wk = Array.from({ length: 8 }, (_, i) => w0 + i);
-  return `${header()}<div class="sec"><h3>8-WEEK VIEW</h3><small>${P.weeks} weeks · ${fmtD(new Date(startDate() + 'T00:00:00'))} → ${fmtD(new Date(P.endDate + 'T00:00:00'))}</small></div>
+  return `${header()}<div class="sec"><h3>8-WEEK VIEW</h3><small>${P.weeks} weeks · ${fmtD(new Date(startDate() + 'T00:00:00'))} → ${fmtD(programEnd(startDate()))}</small></div>
   <div class="stepper"><button data-act="planStep" data-v="-8" ${w0 <= 1 ? 'disabled' : ''}>‹</button><div><b>Weeks ${w0}–${w0 + 7}</b><small><a href="#" data-act="planNow" style="color:var(--teal)">Jump to current</a></small></div><button data-act="planStep" data-v="8" ${w0 >= P.weeks - 7 ? 'disabled' : ''}>›</button></div>
   ${wk.map((w) => { const b = blockOf(w); const [a, e] = weekDates(w, startDate()); const dl = w <= P.lastBuild && w % 4 === 0;
     return `<div class="wk"><h4><span style="color:var(--tx)">Week ${w}${dl ? ' · DELOAD' : ''}</span><span>${esc(P.typeNames[b.type])} · ${a.getDate()} ${a.toLocaleString(undefined, { month: 'short' })}</span></h4>
@@ -229,6 +233,7 @@ const act = {
   goSettings: () => act.tab('settings'),
   step: (v) => { ui.viewK = Math.min(NSESS, Math.max(1, curK() + +v)); render(); },
   goNext: () => { ui.viewK = null; render(); },
+  wtype: () => { S.setType(S.getType() === 'A' ? 'S' : 'A'); ui.viewK = null; },
   mode: () => { S.setMode(isTravel() ? 'HOME' : 'TRAVEL'); },
   start: openWorkout,
   closeWork, saveWork,
@@ -256,7 +261,7 @@ document.addEventListener('click', (ev) => {
   const t = ev.target.closest('[data-act]'); if (!t) return; if (t.classList.contains('sheet') && ev.target !== t) return; ev.preventDefault();
   const f = act[t.dataset.act]; if (f) f(t.dataset.v);
 });
-document.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.dataset && ev.target.dataset.act === 'mode') { ev.preventDefault(); act.mode(); } });
+document.addEventListener('keydown', (ev) => { if ((ev.key === 'Enter' || ev.key === ' ') && ev.target.dataset && (ev.target.dataset.act === 'mode' || ev.target.dataset.act === 'wtype')) { ev.preventDefault(); act[ev.target.dataset.act](); } });
 document.addEventListener('input', (ev) => {
   const t = ev.target;
   if (t.dataset && t.dataset.slot && ui.work) {
@@ -270,6 +275,7 @@ document.addEventListener('change', (ev) => {
   const t = ev.target;
   if (t.dataset && t.dataset.slot && ui.work && t.value !== '') { const r = ui.work.rows.find((x) => x.slot === t.dataset.slot); startRest(restSec(r.rest)); }
   else if (t.id === 'pslot') { ui.progSlot = t.value; render(); }
+  else if (t.id === 'sdate2' && t.value) { S.saveSettings({ startDate: t.value }); }
   else if (t.id === 'sdate') { S.saveSettings({ startDate: t.value || null }); }
   else if (t.dataset && t.dataset.sl !== undefined) { const sl = { ...(S.state.settings.startLoads || {}) }; if (t.value === '') delete sl[t.dataset.sl]; else sl[t.dataset.sl] = Number(t.value); S.saveSettings({ startLoads: sl }); }
   else if (t.id === 'fileIn' && t.files[0]) {

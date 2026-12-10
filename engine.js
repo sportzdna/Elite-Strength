@@ -141,14 +141,19 @@ export function compute(logs, settings, upTo, viewK = 0, viewTravel = false) {
   return sessions;
 }
 
-export function nextSession(logs) {
-  for (let k = 1; k <= NSESS; k++) if (!isLogged(logs[k])) return k;
+// type 'S' = strength days (A/B/C), 'A' = athletic day (D): next unlogged session of that type.
+export function nextSession(logs, type = 'S') {
+  const ath = type === 'A';
+  for (let k = 1; k <= NSESS; k++) if (((P.let[(k - 1) % 4] === 'D') === ath) && !isLogged(logs[k])) return k;
   return NSESS;
+}
+export function programEnd(startDate = P.startDate) {   // start + 6 years - 1 day
+  const s = new Date(startDate + 'T00:00:00'); s.setFullYear(s.getFullYear() + 6); s.setDate(s.getDate() - 1); return s;
 }
 export function weekDates(w, startDate = P.startDate) {
   const s = new Date(startDate + 'T00:00:00'); s.setDate(s.getDate() + (w - 1) * 7);
   const e = new Date(s); e.setDate(e.getDate() + 6);
-  const end = new Date(P.endDate + 'T00:00:00');
+  const end = programEnd(startDate);
   return [s, e > end ? end : e];
 }
 export { P as PROGRAM, variant };
