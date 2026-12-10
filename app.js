@@ -11,7 +11,7 @@ const fmtD = (d) => d.toLocaleDateString(undefined, { day: 'numeric', month: 'sh
 const startDate = () => S.state.settings.startDate || P.startDate;
 let toastT; const toast = (m) => { const t = document.getElementById('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); };
 
-const ui = { tab: 'today', viewK: null, planW: null, work: null, sheet: null, lib: '', progSlot: null, authMsg: '' };
+const ui = { tab: 'today', viewK: null, planW: null, work: null, sheet: null, lib: '', progSlot: null, authMsg: '', showCode: false };
 let ver = 0, cache = null;
 function sessions(upTo, viewK, travel) {
   const key = [ver, upTo, viewK, travel].join('|');
@@ -206,7 +206,10 @@ function settingsView() {
    ${loadEx.map(([c, e]) => `<div class="fld" style="margin:8px 0"><label>${esc(e.name)} (${c})</label><input type="number" inputmode="decimal" data-sl="${c}" placeholder="${e.start}" value="${st.startLoads && st.startLoads[c] !== undefined ? st.startLoads[c] : ''}"></div>`).join('')}</details>
   <div class="sec"><h3>EXCEL TRACKER</h3></div>
   <div class="card"><p class="note" style="margin:0 0 10px">Your Excel file stays your master copy. Export the web log as CSV and run <b>ImportWebLog</b> in Excel (see README) — or export from Excel with <b>ExportWebLog</b> and import it here.</p>
-   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="expCSV">Export CSV for Excel</button><button class="btn sec2 sm" data-act="impCSV">Import CSV from Excel</button></div></div>
+   <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sm" data-act="expCSV">Export CSV for Excel</button><button class="btn sec2 sm" data-act="impCSV">Import CSV from Excel</button></div>
+   ${sy.user ? `<div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px"><b>Excel link (automatic refresh)</b><p class="note" style="margin:6px 0 10px">Lets the Excel tracker pull your logs straight from your own cloud copy (Windows desktop Excel). The code only opens your own workout logs - not any other account or file. Paste it into the EXCEL LINK CODE box on Excel's Home screen. Treat it like a password: don't share it.</p>
+   <button class="btn sec2 sm" data-act="showCode">${ui.showCode ? 'Hide link code' : 'Show link code'}</button>
+   ${ui.showCode ? `<textarea id="linkcode" readonly rows="4" style="width:100%;margin-top:10px;background:#0b1424;border:1px solid var(--line);border-radius:12px;color:var(--tx);padding:10px;font-size:12px">${esc(S.linkCode())}</textarea><button class="btn sm" style="margin-top:8px" data-act="copyCode">Copy code</button>` : ''}</div>` : ''}</div>
   <div class="sec"><h3>BACKUP</h3></div>
   <div class="card"><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec2 sm" data-act="expJSON">Download backup (.json)</button><button class="btn sec2 sm" data-act="impJSON">Restore backup</button></div>
    <p class="note" style="margin:10px 0 0">Tip: tap Share → <b>Add to Home Screen</b> to install the app. Download a backup now and then — browsers can clear site data if a device is very low on storage.</p></div>
@@ -233,6 +236,8 @@ const act = {
   goSettings: () => act.tab('settings'),
   step: (v) => { ui.viewK = Math.min(NSESS, Math.max(1, curK() + +v)); render(); },
   goNext: () => { ui.viewK = null; render(); },
+  showCode: () => { ui.showCode = !ui.showCode; render(); },
+  copyCode: async () => { const t = S.linkCode(); try { await navigator.clipboard.writeText(t); toast('Link code copied'); } catch { const el = document.getElementById('linkcode'); if (el) { el.select(); document.execCommand('copy'); toast('Link code copied'); } } },
   wtype: () => { S.setType(S.getType() === 'A' ? 'S' : 'A'); ui.viewK = null; },
   mode: () => { S.setMode(isTravel() ? 'HOME' : 'TRAVEL'); },
   start: openWorkout,
@@ -247,7 +252,7 @@ const act = {
   signup: async () => { try { await S.auth.signUp(v('em'), v('pw')); ui.authMsg = ''; } catch (e) { ui.authMsg = nice(e); } render(); },
   google: async () => { try { await S.auth.google(); } catch (e) { ui.authMsg = nice(e); render(); } },
   resetpw: async () => { try { await S.auth.reset(v('em')); ui.authMsg = 'Password-reset email sent (check spam).'; } catch (e) { ui.authMsg = nice(e); } render(); },
-  signout: async () => { await S.auth.out(); render(); },
+  signout: async () => { ui.showCode = false; await S.auth.out(); render(); },
   expCSV: () => { const n = Object.keys(S.state.logs).length; if (!n) return toast('Nothing logged yet'); download(`Elite_web_log_${todayISO()}.csv`, toCSV(S.state.logs), 'text/csv'); },
   expJSON: () => download(`Elite_backup_${todayISO()}.json`, JSON.stringify({ app: 'elite-strength', v: 1, exported: new Date().toISOString(), logs: S.state.logs, settings: S.state.settings }, null, 1), 'application/json'),
   impCSV: () => { pickMode = 'csv'; document.getElementById('fileIn').click(); },

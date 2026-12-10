@@ -30,7 +30,13 @@ File -> Import File -> modStrengthApp.bas. It adds two macros (Alt+F8):
 - ImportWebLog: choose the CSV from the web app (More -> Export CSV for Excel). Sets, date, travel flag and notes
   are written into the Log tab, matched by Session + Code.
 - ExportWebLog: writes the Log tab to CSV; in the web app use More -> Import CSV from Excel.
-This is a manual file step, not live sync. Macros need desktop Excel (not iPhone/iPad Excel).
+
+### Automatic refresh (Windows desktop Excel)
+1. Web app: More -> Excel link -> Show link code -> Copy code (only shown when signed in).
+2. Excel: paste it into the EXCEL LINK CODE box at the bottom of Home. Run SetupApp once so the REFRESH FROM WEB button appears.
+3. Click REFRESH FROM WEB (or just open the file: it refreshes automatically). Sets, dates, travel flag and notes from the web are written into the Log tab; sessions present in the web overwrite the same rows in Excel.
+The code opens only your own logs (per-user Firestore rules). It is a credential: keep the Excel file private and make a new code if you share the file. If your Firebase API key is HTTP-referrer restricted, add your github.io address to the allowed referrers.
+The CSV route below still works on Mac or as a backup. This is a pull (Excel updates when opened or clicked), not live push. Macros need desktop Excel (not iPhone/iPad Excel).
 
 ## 5. Good to know
 - Safari can clear site data when storage is very low: signed in, the cloud copy re-downloads; otherwise use

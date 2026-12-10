@@ -97,6 +97,12 @@ function onUser(u) {
   emit();
 }
 
+// One-time code that lets the Excel tracker read YOUR logs from Firestore (same per-user rules as this app).
+export function linkCode() {
+  if (!fb || !fb.user || !cfg.firebase) return '';
+  return ['ELITE1', cfg.firebase.apiKey, cfg.firebase.projectId, fb.user.uid, fb.user.refreshToken, location.origin + '/'].join('|');
+}
+
 export const auth = {
   async signIn(email, pw) { await fb.au.signInWithEmailAndPassword(fb.auth, email, pw); },
   async signUp(email, pw) { await fb.au.createUserWithEmailAndPassword(fb.auth, email, pw); },
